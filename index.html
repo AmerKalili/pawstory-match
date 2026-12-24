@@ -1,0 +1,139 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>PawStory • Shelter giving lab</title>
+<style>
+body{background:#faf7ef;color:#153e36;font:17px/1.5 system-ui;margin:5% auto;width:min(94%,980px)}header,section{display:flex;gap:16px;flex-wrap:wrap;align-items:center}header{justify-content:space-between;border-bottom:1px solid #b6cbbd;padding-bottom:16px}b{font-size:23px}h1{font:normal clamp(36px,6vw,64px)/1 Georgia;margin-bottom:14px}article{background:white;border-radius:18px;padding:22px;flex:1 1 210px;box-shadow:0 4px 14px #153e360c}article:first-child{background:#def1dc}h2{font:32px Georgia;margin:12px 0}button,input,select{padding:12px;border:1px solid #bed0c5;border-radius:10px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#154d42;color:white;cursor:pointer}button:disabled{opacity:.55}progress,article button{width:100%;accent-color:#21805f}section{align-items:stretch;margin:24px 0}small{font-size:14px}form{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}summary{cursor:pointer}output{display:block;padding:12px 0;color:#305e51}
+aside{background:#153e36;color:#fff;border-radius:18px;padding:24px;margin:20px 0}aside button{background:#ffd994;color:#153e36;font-weight:650}aside h2{margin-top:0}aside input{width:95px}aside label{display:inline-block;margin:4px 8px 8px 0}article{border-top:4px solid #dcdcd4}article:first-child{border-color:#26925f}li{margin-bottom:6px}#receipt{font-weight:600}input,select{max-width:100%}body{padding-bottom:36px}
+#compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin-top:16px}
+#compare button{background:#245249;color:white;border:2px solid transparent;text-align:left;font-weight:400}
+#compare button[aria-pressed=true]{border-color:#ffda93;background:#22483e}
+#compare strong{display:block;font-size:18px;color:#ffdf9f}
+aside select,aside input{max-width:100%}
+article,li{overflow-wrap:anywhere}
+aside label{max-width:100%}
+#start{background:#f5dfb9;border-radius:14px;margin:20px 0;padding:18px}
+#start button{margin:6px 10px 6px 0}
+#start p{margin:6px 0}
+#addmsg{width:100%}
+@media(max-width:570px){article{flex-basis:100%}aside{padding:15px}h1{font-size:36px}}
+</style>
+<header><b>PawStory</b><span>Giving lab &nbsp; / &nbsp; Fictional shelters · No real payments</span></header>
+<div id=start><strong>Try a RM 25 rescue</strong>
+<p id=hint aria-live=polite>Take a guided tour with Luna, or explore the fictional campaigns below.</p>
+<button id=tour>Start walkthrough</button><button id=reset>Reset demo</button></div>
+<h1>What would you like to help with?</h1>
+<p>Choose a cause and a gift. We’ll suggest a campaign based on fit, time left and funding gap.</p>
+<label>Cause <select id=pref><option>Vet care</option><option>Food</option><option>Foster care</option></select></label>
+<label>Gift in RM <input type=number min=1 max=10000 step=1 id=gift value=25 style="width:110px"></label>
+<section id=cards></section>
+<output id=receipt aria-live=polite>Choose a campaign to simulate a gift.</output>
+<aside><h2>Sponsor a finish</h2>
+<p>Match eligible gifts one for one. Choose between completing the most goals and funding urgent cases first. Smaller gaps can crowd out urgent needs. Each campaign has a lifetime match limit of RM 100.</p>
+<label>Priority <select id=policy><option>Most goals completed</option><option>Earliest deadlines</option></select></label> <label>Round budget RM <input id=budget type=number min=1 max=300 value=150></label>
+<span id=wallet></span><div id=compare aria-live=polite></div>
+<p><small>Urgent means three days or fewer remaining. Select either preview to inspect the allocation.</small></p><ul id=preview></ul>
+<button id=apply>Apply simulated match</button>
+</aside>
+<details open><summary>Activity and balance</summary><p id=totals></p><ol id=ledger></ol></details><details><summary>Add a shelter campaign</summary><form id=add><input required maxlength=36 placeholder="Campaign name" aria-label="Campaign name" id=title><select aria-label=Cause id=topic></select><input required type=number min=1 max=100000 placeholder="Goal in RM" id=goal aria-label="Goal in RM"><input required type=number min=1 max=30 placeholder="Days left" id=days aria-label="Days left"><button>Add campaign</button><output id=addmsg aria-live=polite></output></form></details>
+<p><small>Up to RM 100 of each opening balance is eligible. Sponsor credits never qualify for another match. The completion rule can favor smaller gaps. The donor recommendation uses a simulated matching model trained on fictional donor responses. Refresh to reset the session.</small></p>
+<script>
+function allocate(pool,budget,cap,finish=true){
+ // Each campaign can receive at most its outstanding gap, eligible gifts and sponsor cap.
+ const plan=pool.map((c,i)=>({i,days:c.days,gap:c.goal-c.raised,limit:Math.min(c.goal-c.raised,c.eligible,cap),amount:0})).filter(p=>p.limit>0)
+ const closable=plan.filter(p=>p.limit===p.gap).sort((a,b)=>a.gap-b.gap||a.days-b.days)
+ if(finish)for(const p of closable)if(p.gap<=budget){p.amount=p.gap;budget-=p.amount}
+ for(const p of plan.sort((a,b)=>a.days-b.days||a.gap-b.gap)){
+    const n=Math.min(budget,p.limit-p.amount);p.amount+=n;budget-=n
+ }
+ return plan.filter(p=>p.amount)
+}
+
+const weights=[-3.630319299265919, 1.2837440951905377, 0.8676518017289293, 0.7604107025453115];
+function rank(c,t){return weights[0]+weights[1]*(c.topic===t)+weights[2]/c.days+weights[3]*(1-c.raised/c.goal)}
+function give(c,n){if(!Number.isInteger(n)||n<1||n>10000||n>c.goal-c.raised)return false;c.raised+=n;c.eligible+=n;gifts+=n;record(c.name+" · Gift RM "+n);return true}
+const by=id=>document.getElementById(id)
+let locked=false;let wallet=300,gifts=0;let pool=[['Milo’s X-ray',0,650,430,3],['Kitten meals',1,400,95,7],['A bed for Pip',2,270,230,2]].map(([name,topic,goal,raised,days])=>({name,topic,goal,raised,days,eligible:Math.min(raised,100),matched:0}))
+by('topic').innerHTML=by('pref').innerHTML
+function draw(){
+ let t=by('pref').selectedIndex
+ by('cards').replaceChildren();
+ [...pool].sort((a,b)=>(a.raised===a.goal)-(b.raised===b.goal)||rank(b,t)-rank(a,t)).forEach((c,i)=>{
+ let a=document.createElement('article')
+ function put(tag,value){let el=document.createElement(tag);el.textContent=value;a.append(el);return el}
+ let left=c.goal-c.raised
+ put('small',(!left?'Funded':i?'Open':'Suggested')+' · '+by('pref').options[c.topic].text)
+ put('h2',c.name)
+ put('div','RM '+c.raised+' of '+c.goal)
+ let bar=put('progress','');bar.setAttribute('aria-label',c.name+' funded');bar.max=c.goal;bar.value=c.raised
+ put('small','Match available RM '+Math.min(c.eligible,100-c.matched,left));put('p','RM '+left+' left · '+c.days+' days')
+ let b=put('button',left?'Simulate gift':'Goal reached');b.disabled=!left
+ b.onclick=()=>{if(!b.isConnected)return;let n=Number(by('gift').value);by('receipt').textContent=give(c,n)?'Simulated RM '+n+' for '+c.name+'. Updated total RM '+c.raised+'.':'Enter a whole amount from RM 1 to '+Math.min(left,10000)+'.';draw()}
+ by('cards').append(a)
+ })
+ previewRound()
+}
+
+function record(text){let row=document.createElement('li');row.textContent=text;by('ledger').prepend(row)}
+function previewRound(){
+ const b=Number(by('budget').value)
+ const plan=Number.isInteger(b)&&b>0&&b<=wallet?allocate(pool.map(c=>({...c,eligible:Math.min(c.eligible,100-c.matched)})),b,100,by("policy").selectedIndex===0):[]
+ by('wallet').textContent='Sponsor balance RM '+wallet
+ by('totals').textContent='New gifts RM '+gifts+' · Sponsor spent RM '+(300-wallet)+' · Goals met '+pool.filter(c=>c.goal===c.raised).length+' of '+pool.length
+ by('preview').replaceChildren()
+ if(!plan.length)by('preview').textContent=wallet===0?'Sponsor balance exhausted.':b>wallet||!Number.isInteger(b)||b<1?'Enter a whole amount within the balance.':'No eligible matches. Add a gift first.'
+ for(const p of plan){let row=document.createElement('li');row.textContent=pool[p.i].name+' + RM '+p.amount+(p.amount===p.gap?' · Goal reached with this match':' · Partial');by('preview').append(row)}
+ const pane=by('compare');pane.replaceChildren()
+ if(plan.length)for(let i=0;i<2;i++){
+  const alt=allocate(pool.map(c=>({...c,eligible:Math.min(c.eligible,100-c.matched)})),b,100,i===0)
+  const total=alt.reduce((n,p)=>n+p.amount,0),urgent=alt.reduce((n,p)=>n+(p.days<=3?p.amount:0),0)
+  const option=document.createElement('button'),heading=document.createElement('strong')
+  heading.textContent=by('policy').options[i].text
+  option.append(heading,document.createTextNode(alt.filter(p=>p.gap===p.amount).length+(alt.filter(p=>p.gap===p.amount).length===1?' goal':' goals')+' met · RM '+urgent+' urgent · RM '+total+' total'))
+  option.setAttribute('aria-pressed',String(i===by('policy').selectedIndex))
+  option.onclick=()=>{by('policy').selectedIndex=i;previewRound()}
+  pane.append(option)
+ }
+ by('apply').disabled=locked||!plan.length
+ return plan
+}
+by('policy').onchange=previewRound;by('budget').oninput=previewRound
+by('apply').onclick=()=>{
+ const plan=previewRound()
+ if(locked||!plan.length)return
+ locked=true
+ setTimeout(()=>{locked=false;previewRound()},800)
+ for(const p of plan){const c=pool[p.i];c.eligible-=p.amount;c.raised+=p.amount;c.matched+=p.amount;wallet-=p.amount;record(c.name+' · Sponsor RM '+p.amount)}
+ by('receipt').textContent='Simulated match recorded. Sponsor balance RM '+wallet+'.'
+ by('budget').value=Math.min(+by('budget').value,wallet)
+ draw()
+}
+by('pref').onchange=draw
+by('add').onsubmit=e=>{e.preventDefault();let name=by('title').value.trim();const normalize=x=>x.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
+ if(!name||pool.some(c=>normalize(c.name)===normalize(name))){by('addmsg').textContent='Please use a unique campaign name.';return}
+ by('addmsg').textContent=name+' added.';pool.push({name,topic:by('topic').selectedIndex,eligible:0,matched:0,goal:+by('goal').value,raised:0,days:+by('days').value});e.target.reset();draw()}
+let stage=0,luna=null
+by('reset').onclick=()=>location.reload()
+by('tour').onclick=()=>{
+ const hint=by('hint'),next=by('tour')
+ if(stage===0){
+   if(gifts||wallet!==300||pool.length!==3){hint.textContent='Reset the demo before starting the walkthrough. This clears your simulated changes.';return}
+   by('title').value='Luna’s checkup';by('goal').value=50;by('days').value=1
+   by('topic').selectedIndex=0;by('pref').selectedIndex=0;by('add').requestSubmit()
+   luna=pool[pool.length-1]
+   hint.textContent='1 of 3 · A shelter has opened a RM 50 campaign for Luna. Her checkup is due tomorrow. The goal has no eligible matching funds yet.'
+   next.textContent='Give Luna RM 25';stage=1
+ }else if(stage===1){
+   if(luna.raised||wallet!==300){hint.textContent='The scenario changed. Reset to replay the example.';return}
+   by('gift').value=25
+   const card=[...by('cards').children].find(a=>a.querySelector('h2').textContent===luna.name)
+   card.querySelector('button').click()
+   by('budget').value=25;by('policy').selectedIndex=0;previewRound()
+   hint.textContent='2 of 3 · Your simulated gift covers half. It unlocks RM 25 in matching funds. Review both sponsor options below.'
+   next.textContent='Match the last RM 25';stage=2
+ }else{
+   if(locked||luna.raised!==25||wallet!==300){hint.textContent='The scenario changed. Reset to replay the example.';return}
+   by('budget').value=25;by('policy').selectedIndex=0;by('apply').click()
+   hint.textContent='3 of 3 · Luna reached RM 50. The sponsor has RM 275 remaining. Check both entries in the activity log below.'
+   next.hidden=true
+ }
+}
+draw()
+</script></html>

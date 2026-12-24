@@ -1,0 +1,10 @@
+{
+  "name": "pawstory-match",
+  "private": true,
+  "scripts": {
+    "test": "node run.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}
